@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preços TV</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+:root{
+  --fundo:#fad321;      /* amarelo do painel */
+  --nome:#111;          /* cor do nome do produto */
+  --preco:#d9262c;      /* cor do preço */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#7a0000;font-family:Montserrat,Arial,sans-serif}
+
+/* ===== SUA MOLDURA: troque a imagem de fundo aqui ===== */
+#tela{
+  position:relative;width:100vw;height:100vh;
+  background:#7a0000 center/100% 100% no-repeat;
+  background-image:url('moldura.png');   /* nome do arquivo da sua arte */
+}
+/* Área onde a tabela aparece: ajuste top/left/right/bottom para encaixar na sua arte */
+#painel{
+  position:absolute;top:16.67%;left:.78%;right:.78%;bottom:1.44%;   /* medidas da sua moldura 3840x2160 */
+  padding:2% 2.5%;
+  display:grid;grid-auto-flow:column;align-content:center;
+}
+.item{display:flex;justify-content:space-between;align-items:center;
+  font-size:var(--fs,20px);font-weight:700;text-transform:uppercase;color:var(--nome);gap:1em}
+.item .nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .preco{color:var(--preco);font-weight:800;white-space:nowrap;
+  display:flex;gap:.6em;min-width:7.5em;justify-content:space-between}
+.item .preco b{font-weight:800}
+#cab{position:absolute;top:0;left:2%;height:16.67%;display:flex;align-items:center;gap:2.5vw;
+  color:#fff;font-family:'Bebas Neue',Montserrat,sans-serif;text-transform:uppercase;line-height:1}
+#info{display:flex;flex-direction:column;gap:.6vh;font-size:3.8vh;letter-spacing:.02em}
+#tp{font-size:9vh;letter-spacing:.02em}
+#pag{position:absolute;right:2%;bottom:.3%;font-size:1.4vh;color:#7a0000}
+
+/* ===== Menu inicial ===== */
+#menu{position:fixed;inset:0;background:#7a0000;color:#fff;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:2rem;text-align:center;padding:1rem}
+#menu h1{font-size:2rem}
+#menu .grupo{display:flex;flex-wrap:wrap;gap:1rem;justify-content:center}
+#menu a{background:var(--fundo);color:#111;padding:1rem 2rem;border-radius:.5rem;
+  font-weight:800;text-decoration:none;font-size:1.2rem;text-transform:uppercase}
+#menu a:focus,#menu a:hover{outline:4px solid #fff}
+#pulso{position:fixed;right:6px;bottom:6px;width:8px;height:8px;border-radius:50%;background:#fff;
+  opacity:.25;animation:pulso 3s ease-in-out infinite;pointer-events:none}
+@keyframes pulso{50%{opacity:.05;transform:scale(.6)}}
+#erro{position:fixed;left:0;right:0;bottom:0;background:#000a;color:#fff;
+  font-size:max(1.5vh,14px);padding:.3rem 1rem;display:none}
+</style>
+</head>
+<body>
+
+<div id="menu"></div>
+<div id="tela" style="display:none">
+  <div id="cab"><div id="info"><span id="tit"></span><span id="dt"></span></div><div id="tp"></div></div>
+  <div id="painel"></div>
+  <div id="pag"></div>
+</div>
+<div id="pulso"></div>
+<div id="erro"></div>
+
+<script>
+/* ================= CONFIGURAÇÃO ================= */
+const CONFIG = {
+  // Cole aqui o link CSV da planilha (Arquivo > Compartilhar > Publicar na Web > escolha a aba > CSV).
+  // Deixe vazio para usar os dados de exemplo.
+  SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSlQxjtUP5eq5h_qrHZWm3SE1YC0CnI8E_Y3xkPP3lU8jEdlbeLkztSUfg2mgy5yd_mYrQnOl3qE3My/pub?output=csv",
+
+  FILIAIS: { loja7: "Loja 7", loja8: "Loja 8" },   // chave: nome exibido
+  TIPOS:   { acougue: "Açougue", frios: "Frios" },
+
+  MANTER_TELA_ATIVA: true,   // tenta impedir que a TV apague/desligue por inatividade
+  RECARREGAR_PAGINA_MIN: 10, // recarrega a página inteira de tempos em tempos (também pega versões novas do site)
+  MINUTOS_ATUALIZAR: 5,      // de quanto em quanto tempo relê a planilha
+  MAX_COLUNAS: 4,            // o site escolhe sozinho entre 1 e este número de colunas
+  TAMANHO_MAXIMO_VH: 3.6,    // limite da letra quando há poucos produtos (% da altura da tela)
+  MOSTRAR_DATA: true,        // false = esconde a data
+  TITULO_CABECALHO: "Preços por quilo",   // texto fixo do cabeçalho (vazio = não mostra)
+};
+
+/*
+  ESTRUTURA DA PLANILHA (primeira linha = cabeçalho):
+  filial | tipo | produto | preco | ativo
+  filial1 | acougue | ACÉM BOVINO CONGELADO | 29,99 | sim
+  - filial e tipo: use as mesmas chaves de CONFIG (filial1, acougue...)
+  - ativo: "sim" mostra; "nao" esconde (se a coluna não existir, mostra tudo)
+  - a ordem das linhas na planilha é a ordem na TV
+*/
+
+/* ============ DADOS DE EXEMPLO (da sua imagem) ============ */
+const EXEMPLO = `filial,tipo,produto,preco,ativo
+${[["ACÉM BOVINO CONGELADO","29,99"],["ALCATRA BOVINA","54,99"],["BIFE AMACIADO","43,79"],["BISTECA BOVINA","36,29"],["CAPA DO FILÉ BOVINO","44,99"],["CARNE DE SOL","55,99"],["CARNE MOÍDA","31,99"],["CARNE PARA GUISADO","37,49"],["CONTRA FILÉ BOVINO C/ OSSO","36,29"],["COXÃO DURO BOVINO","46,29"],["COXÃO MOLE","49,99"],["CUPIM BOVINO CONGELADO","38,79"],["FÍGADO BOVINO","23,29"],["LAGARTO BOVINO","44,99"],["MIÚDOS","9,19"],["MOCOTÓ BOVINO","11,29"],["MÚSCULO BOVINO S/ OSSO","37,49"],["OSSOBUCO (CHAMBARIL)","30,79"],["PALETA BOVINA CONGELADA","31,89"],["PATINHO BOVINO","47,59"],["PEITO BOVINO","29,89"],["PONTA DE AGULHA DE BOI RESF.","31,29"],["RABADA","40,29"],["REJEITO BOVINO","4,69"]].map(p=>`filial1,acougue,${p[0]},${p[1]},sim`).join("\n")}`;
+
+/* ================= LÓGICA ================= */
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+// Aceita ?filial=filial1&tipo=acougue  ou  #filial1/acougue
+let [hf, ht] = location.hash.replace("#","").split("/");
+const filial = params.get("filial") || hf;
+const tipo = params.get("tipo") || ht;
+let itensAtuais = [];
+
+function parseCSV(t){
+  const rows=[];let r=[],c="",q=false;
+  for(let i=0;i<t.length;i++){
+    const ch=t[i];
+    if(q){ if(ch=='"'){ if(t[i+1]=='"'){c+='"';i++} else q=false } else c+=ch }
+    else if(ch=='"') q=true;
+    else if(ch==','||ch==';'){r.push(c);c=""}
+    else if(ch=='\n'){r.push(c);rows.push(r);r=[];c=""}
+    else if(ch!='\r') c+=ch;
+  }
+  if(c||r.length){r.push(c);rows.push(r)}
+  return rows;
+}
+function norm(s){return (s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")}
+
+function itensDoCSV(csv){
+  const rows=parseCSV(csv).filter(r=>r.some(x=>x.trim()));
+  const h=rows.shift().map(x=>norm(x).replace(/\s+/g,"")); // ignora espaços: "Loja 7" = loja7
+  const col=(...ns)=>h.findIndex(x=>ns.includes(x));
+  const iN=col("item","produto"), iV=col("preco"), iT=col("tipo"), iF=col("filial");
+  const iA=col(norm(filial)); // coluna com o nome da filial (ex.: filial1): "sim" = mostra
+  const iG=col("ativo");      // coluna geral: "nao" = esconde em todas as filiais
+  const liga=["sim","s","1","x"], desliga=["nao","n","0","false"];
+  return rows.filter(r=>
+      (iT<0||norm(r[iT])==norm(tipo)) &&
+      (iF<0||norm(r[iF])==norm(filial)) &&
+      (iA<0||liga.includes(norm(r[iA]))) &&
+      (iG<0||!desliga.includes(norm(r[iG]))))
+    .map(r=>({nome:r[iN].trim(),preco:r[iV].trim().replace(/^R\$\s*/,"")}));
+}
+
+async function carregar(){
+  let csv;
+  try{
+    if(!CONFIG.SHEET_CSV_URL) csv=EXEMPLO;
+    else{
+      const res=await fetch(CONFIG.SHEET_CSV_URL+(CONFIG.SHEET_CSV_URL.includes("?")?"&":"?")+"t="+Date.now());
+      if(!res.ok) throw new Error("HTTP "+res.status);
+      csv=await res.text();
+      try{localStorage.setItem("csv",csv)}catch(e){}
+    }
+    $("erro").style.display="none";
+  }catch(e){
+    // sem internet: usa o último CSV salvo
+    try{csv=localStorage.getItem("csv")}catch(_){}
+    $("erro").textContent="Sem conexão com a planilha ("+e.message+"). Exibindo últimos preços salvos, se houver.";
+    $("erro").style.display="block";
+    if(!csv) return;
+  }
+  itensAtuais=itensDoCSV(csv);
+  if(!itensAtuais.length){
+    $("erro").textContent=`Nenhum produto encontrado para "${filial}" / "${tipo}". Colunas lidas na planilha: ${parseCSV(csv)[0].join(" | ")}`;
+    $("erro").style.display="block";
+  }
+  mostrar();
+}
+
+function mostrar(){
+  const p=$("painel"), lista=itensAtuais, n=lista.length;
+  p.innerHTML=lista.map(i=>{
+    const [r,c]=(i.preco.includes(",")?i.preco:i.preco+",00").split(",");
+    return `<div class="item"><span class="nome">${esc(i.nome)}</span><span class="preco"><b>R$</b><span>${esc(r)},${esc(c)}</span></span></div>`;
+  }).join("");
+  if(!n) return;
+  const cs=getComputedStyle(p);
+  const W=p.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  const H=p.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+  const gap=W*0.04, maxFs=window.innerHeight*CONFIG.TAMANHO_MAXIMO_VH/100, LH=2.3;
+  const els=[...p.children];
+  const aplicar=(c,fs)=>{
+    p.style.columnGap=gap+"px";
+    p.style.gridTemplateColumns=`repeat(${c},minmax(0,1fr))`;
+    p.style.gridTemplateRows=`repeat(${Math.ceil(n/c)},${LH*fs}px)`;
+    p.style.setProperty("--fs",fs+"px");
+  };
+  const cabe=(c,fs)=>{
+    aplicar(c,fs);
+    if(Math.ceil(n/c)*LH*fs>H) return false;
+    return els.every(el=>{const nm=el.firstChild;return nm.scrollWidth<=nm.clientWidth+1});
+  };
+  let melhor={c:1,fs:0};
+  for(let c=1;c<=CONFIG.MAX_COLUNAS;c++){
+    let lo=6,hi=maxFs;
+    if(cabe(c,hi)) lo=hi;
+    else for(let k=0;k<10;k++){const m=(lo+hi)/2; if(cabe(c,m)) lo=m; else hi=m}
+    if(lo>melhor.fs*1.05) melhor={c,fs:lo};   // só troca para mais colunas se a letra ficar bem maior
+  }
+  aplicar(melhor.c,melhor.fs);
+}
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+function manterAtiva(){
+  // 1) Pede ao navegador para não apagar a tela
+  const lock=async()=>{try{if(navigator.wakeLock) await navigator.wakeLock.request("screen")}catch(e){}};
+  lock(); document.addEventListener("visibilitychange",()=>{if(!document.hidden)lock()});
+  // 2) Vídeo minúsculo e invisível, que muda a cada segundo (truque que faz o aparelho se considerar em uso)
+  try{
+    const c=document.createElement("canvas");c.width=c.height=16;
+    const x=c.getContext("2d");let t=0;
+    setInterval(()=>{t++;x.fillStyle=t%2?"#000":"#010101";x.fillRect(0,0,16,16)},1000);
+    if(c.captureStream){
+      const v=document.createElement("video");v.muted=true;v.setAttribute("playsinline","");
+      v.style.cssText="position:fixed;width:2px;height:2px;opacity:.01;pointer-events:none;right:0;top:0";
+      v.srcObject=c.captureStream(1);document.body.appendChild(v);
+      const play=()=>v.play().catch(()=>{});play();
+      document.addEventListener("click",play,{once:true});document.addEventListener("keydown",play,{once:true});
+    }
+  }catch(e){}
+  // 3) Recarrega a página inteira, só se o site estiver acessível (evita tela em branco sem internet)
+  setInterval(()=>{fetch(location.href,{cache:"no-store"}).then(r=>{if(r.ok)location.reload()}).catch(()=>{})},CONFIG.RECARREGAR_PAGINA_MIN*60000);
+}
+
+function iniciar(){
+  if(CONFIG.MANTER_TELA_ATIVA) manterAtiva(); else $("pulso").style.display="none";
+  const hoje=new Date().toLocaleDateString("pt-BR");
+  $("tit").textContent=CONFIG.TITULO_CABECALHO;
+  $("dt").textContent=CONFIG.MOSTRAR_DATA?hoje:"";
+  $("tp").textContent=CONFIG.TIPOS[tipo];
+  $("tela").style.display="block";
+  document.title=`${CONFIG.FILIAIS[filial]} - ${CONFIG.TIPOS[tipo]}`;
+  carregar();
+  setInterval(carregar,CONFIG.MINUTOS_ATUALIZAR*60000);
+  window.addEventListener("resize",mostrar);
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(mostrar);
+  // recarrega a página à meia-noite para atualizar a data
+  const ag=new Date();const amanha=new Date(ag.getFullYear(),ag.getMonth(),ag.getDate()+1,0,1);
+  setTimeout(()=>location.reload(),amanha-ag);
+}
+
+function menu(){
+  const m=$("menu");m.style.display="flex";
+  const mk=(obj,fn)=>Object.entries(obj).map(([k,v])=>`<a href="${fn(k)}">${esc(v)}</a>`).join("");
+  if(!CONFIG.FILIAIS[filial]){
+    m.innerHTML=`<h1>Escolha a filial</h1><div class="grupo">${mk(CONFIG.FILIAIS,k=>"?filial="+k)}</div>`;
+  }else{
+    m.innerHTML=`<h1>${esc(CONFIG.FILIAIS[filial])}: escolha o tipo</h1><div class="grupo">${mk(CONFIG.TIPOS,k=>"?filial="+filial+"&tipo="+k)}</div>`;
+  }
+  const a=m.querySelector("a");if(a)a.focus();
+}
+
+(CONFIG.FILIAIS[filial]&&CONFIG.TIPOS[tipo])?iniciar():menu();
+</script>
+</body>
+</html>
